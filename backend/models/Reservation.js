@@ -6,7 +6,7 @@ module.exports = (sequelize, DataTypes) => {
 
       // which page the booking came from
       type: {
-        type: DataTypes.ENUM("spa", "beauty"),
+        type: DataTypes.ENUM("spa", "beauty", "Gift"),
         allowNull: false,
       },
 
