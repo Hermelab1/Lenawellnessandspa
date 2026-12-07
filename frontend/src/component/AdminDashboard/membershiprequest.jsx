@@ -55,6 +55,20 @@ const addMonths = (dateStr, n) => {
   return `${dt.getFullYear()}-${mm}-${dd}`;
 };
 
+/* Accepts either a plain array ([...]) or { data: [...] }, with lowercase or
+   capitalised field names, and returns [{ id, name }] for the ACTIVE items only. */
+const toOptions = (res) => {
+  const list = Array.isArray(res) ? res : Array.isArray(res?.data) ? res.data : [];
+  return list
+    .filter((x) => (x.isActive ?? x.IsActive) !== false)
+    .map((x) => ({
+      id: x.id ?? x.Id,
+      name: String(x.name ?? x.Name ?? "").trim(),
+    }))
+    .filter((x) => x.id != null && x.name)
+    .sort((a, b) => a.name.localeCompare(b.name));
+};
+
 export default function MembershipRequests() {
   const [rows, setRows] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, totalPages: 1, total: 0 });
@@ -406,8 +420,9 @@ export default function MembershipRequests() {
 
 /* ---------- approve ---------- */
 function ApproveModal({ request, onClose, onDone }) {
-  const [types, setTypes] = useState([]);
-  const [services, setServices] = useState([]);
+  const [types, setTypes] = useState([]); // [{ id, name }]
+  const [services, setServices] = useState([]); // [{ id, name }]
+  const [loadingLists, setLoadingLists] = useState(true);
   const [form, setForm] = useState({
     MembershipTypeId: "",
     ServiceTypeId: "",
@@ -422,22 +437,31 @@ function ApproveModal({ request, onClose, onDone }) {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const [t, s] = await Promise.all([
-        membershipTypeApi.list(true).catch(() => null),
-        serviceTypeApi.list(true).catch(() => null),
+      setLoadingLists(true);
+      const [tRes, sRes] = await Promise.all([
+        membershipTypeApi.list(true).then((r) => ({ ok: true, r })).catch(() => ({ ok: false })),
+        serviceTypeApi.list(true).then((r) => ({ ok: true, r })).catch(() => ({ ok: false })),
       ]);
       if (cancelled) return;
-      const typeList = t?.data || [];
+
+      const typeList = tRes.ok ? toOptions(tRes.r) : [];
+      const serviceList = sRes.ok ? toOptions(sRes.r) : [];
       setTypes(typeList);
-      setServices(s?.data || []);
-      if (!t && !s) {
+      setServices(serviceList);
+      setLoadingLists(false);
+
+      if (!tRes.ok && !sRes.ok) {
         setError("Could not load membership / service types. You can still approve without them.");
       }
-      // pre-select the type whose name matches the plan the customer chose
-      const match = typeList.find(
-        (x) => String(x.Name || "").trim().toLowerCase() === String(request.planTitle).trim().toLowerCase()
-      );
-      if (match) setForm((f) => ({ ...f, MembershipTypeId: String(match.Id ?? match.id) }));
+
+      // pre-select the membership type whose name matches the plan the customer chose
+      const plan = String(request.planTitle || "").trim().toLowerCase();
+      if (plan) {
+        const match =
+          typeList.find((x) => x.name.toLowerCase() === plan) ||
+          typeList.find((x) => x.name.toLowerCase().includes(plan) || plan.includes(x.name.toLowerCase()));
+        if (match) setForm((f) => ({ ...f, MembershipTypeId: String(match.id) }));
+      }
     })();
     return () => { cancelled = true; };
   }, [request.planTitle]);
@@ -489,10 +513,20 @@ function ApproveModal({ request, onClose, onDone }) {
 
       <form onSubmit={submit} className="space-y-3">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <SelectField label="Membership type" value={form.MembershipTypeId} onChange={set("MembershipTypeId")}
-            options={types.map((x) => ({ v: x.Id ?? x.id, l: x.Name }))} />
-          <SelectField label="Service type" value={form.ServiceTypeId} onChange={set("ServiceTypeId")}
-            options={services.map((x) => ({ v: x.Id ?? x.id, l: x.Name }))} />
+          <SelectField
+            label="Membership type"
+            value={form.MembershipTypeId}
+            onChange={set("MembershipTypeId")}
+            loading={loadingLists}
+            options={types.map((x) => ({ v: x.id, l: x.name }))}
+          />
+          <SelectField
+            label="Service type"
+            value={form.ServiceTypeId}
+            onChange={set("ServiceTypeId")}
+            loading={loadingLists}
+            options={services.map((x) => ({ v: x.id, l: x.name }))}
+          />
         </div>
         <Field label="Membership No (optional)" value={form.MembershipNo} onChange={set("MembershipNo")} />
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -596,13 +630,14 @@ function Field({ label, value, onChange, type = "text", required = false }) {
   );
 }
 
-function SelectField({ label, value, onChange, options }) {
+function SelectField({ label, value, onChange, options, loading = false }) {
   return (
     <label className="block">
       <span className="text-sm text-gray-700">{label}</span>
       <select value={value ?? ""} onChange={(e) => onChange(e.target.value)}
-        className="mt-1 w-full border rounded px-3 py-2">
-        <option value="">— none —</option>
+        disabled={loading}
+        className="mt-1 w-full border rounded px-3 py-2 disabled:bg-gray-50">
+        <option value="">{loading ? "Loading…" : "— none —"}</option>
         {options.map((o) => <option key={o.v} value={o.v}>{o.l}</option>)}
       </select>
     </label>
