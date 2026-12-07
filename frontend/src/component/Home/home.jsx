@@ -365,8 +365,7 @@ const HeroSection = ({ section }) => {
   )
 }
 
-
-
+/* ---------- ABOUT ---------- */
 const AboutSection = ({ section }) => {
   const contents = sortById(section.contents)
   const images = contents.flatMap((item) => getImages(item.contentImages))
@@ -1140,52 +1139,52 @@ const PackagesSection = ({ groups }) => {
         </div>
       )}
 
+      {/* FULL-WIDTH gift voucher band: background spans the whole page,
+          content stays centered at max-w-6xl */}
       {groups.gift.length > 0 && (
-        <div id="gift-voucher" className="bg-[#F7F8FA] px-6 py-16 sm:py-24">
-          <div className="relative mx-auto max-w-6xl overflow-hidden rounded-[2rem] bg-[#0B2545] shadow-2xl shadow-[#0B2545]/25">
-            {/* Decorative background */}
-            <div className="pointer-events-none absolute -left-24 -top-24 h-80 w-80 rounded-full bg-[#A3E635]/15 blur-3xl" />
-            <div className="pointer-events-none absolute -bottom-32 -right-20 h-96 w-96 rounded-full bg-[#13315c] blur-3xl" />
-            <div
-              className="pointer-events-none absolute inset-0 opacity-[0.07]"
-              style={{ backgroundImage: 'radial-gradient(#ffffff 1px, transparent 1px)', backgroundSize: '22px 22px' }}
-            />
+        <div id="gift-voucher" className="relative w-full overflow-hidden bg-[#0B2545]">
+          {/* Decorative background */}
+          <div className="pointer-events-none absolute -left-24 -top-24 h-80 w-80 rounded-full bg-[#A3E635]/15 blur-3xl" />
+          <div className="pointer-events-none absolute -bottom-32 -right-20 h-96 w-96 rounded-full bg-[#13315c] blur-3xl" />
+          <div
+            className="pointer-events-none absolute inset-0 opacity-[0.07]"
+            style={{ backgroundImage: 'radial-gradient(#ffffff 1px, transparent 1px)', backgroundSize: '22px 22px' }}
+          />
 
-            <div className="relative grid items-center gap-12 px-8 py-14 sm:px-14 sm:py-20 lg:grid-cols-2 lg:gap-16">
-              <Reveal className="text-center lg:text-left">
-                <Eyebrow dark className="justify-center lg:justify-start">
-                  Gift Vouchers
-                </Eyebrow>
+          <div className="relative mx-auto grid max-w-6xl items-center gap-12 px-6 py-16 sm:py-24 lg:grid-cols-2 lg:gap-16">
+            <Reveal className="text-center lg:text-left">
+              <Eyebrow dark className="justify-center lg:justify-start">
+                Gift Vouchers
+              </Eyebrow>
 
-                <h2 className="mt-5 font-serif text-3xl font-bold leading-tight text-white sm:text-4xl lg:text-[2.6rem]">
-                  {giftLead}
-                </h2>
-                <span className="mx-auto mt-5 block h-1 w-14 rounded-full bg-[#A3E635] lg:mx-0" />
+              <h2 className="mt-5 font-serif text-3xl font-bold leading-tight text-white sm:text-4xl lg:text-[2.6rem]">
+                {giftLead}
+              </h2>
+              <span className="mx-auto mt-5 block h-1 w-14 rounded-full bg-[#A3E635] lg:mx-0" />
 
-                <div className="mt-6 space-y-3 text-sm leading-relaxed text-white/75 sm:text-base">
-                  {giftText.map((t, i) => (
-                    <p key={i}>{t}</p>
-                  ))}
-                </div>
+              <div className="mt-6 space-y-3 text-sm leading-relaxed text-white/75 sm:text-base">
+                {giftText.map((t, i) => (
+                  <p key={i}>{t}</p>
+                ))}
+              </div>
 
-                {giftTagline && <p className="mt-6 font-serif text-lg font-bold italic text-[#A3E635]">{giftTagline}</p>}
+              {giftTagline && <p className="mt-6 font-serif text-lg font-bold italic text-[#A3E635]">{giftTagline}</p>}
 
-                <ul className="mt-8 flex flex-wrap justify-center gap-x-6 gap-y-3 lg:justify-start">
-                  {GIFT_PERKS.map((perk) => (
-                    <li key={perk} className="flex items-center gap-2 text-sm text-white/85">
-                      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#A3E635] text-[#0B2545]">
-                        <Check />
-                      </span>
-                      {perk}
-                    </li>
-                  ))}
-                </ul>
-              </Reveal>
+              <ul className="mt-8 flex flex-wrap justify-center gap-x-6 gap-y-3 lg:justify-start">
+                {GIFT_PERKS.map((perk) => (
+                  <li key={perk} className="flex items-center gap-2 text-sm text-white/85">
+                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#A3E635] text-[#0B2545]">
+                      <Check />
+                    </span>
+                    {perk}
+                  </li>
+                ))}
+              </ul>
+            </Reveal>
 
-              <Reveal delay={150} className="flex justify-center lg:justify-end">
-                <VoucherCard onGet={() => setGiftOpen(true)} />
-              </Reveal>
-            </div>
+            <Reveal delay={150} className="flex justify-center lg:justify-end">
+              <VoucherCard onGet={() => setGiftOpen(true)} />
+            </Reveal>
           </div>
         </div>
       )}
