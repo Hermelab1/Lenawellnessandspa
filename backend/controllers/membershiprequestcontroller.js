@@ -105,6 +105,13 @@ const buildMemberExtras = (Model, request, m) => {
   return extra;
 };
 
+// membershipdetail.MemberId points at memberinformation.external_id, so every
+// member needs one. Members created here get the next free number.
+const nextExternalId = async (MemberInfo, transaction) => {
+  const max = await MemberInfo.max("external_id", { transaction });
+  return (Number(max) || 0) + 1;
+};
+
 /* =====================================================
    PUBLIC: submit a registration from the Gym page
 ===================================================== */
@@ -372,6 +379,18 @@ exports.approveRequest = async (req, res) => {
       );
     }
 
+    // membershipdetail.MemberId -> memberinformation.external_id (foreign key),
+    // so the model must expose that column
+    const hasExternalId = Boolean(MemberInfo.rawAttributes?.external_id);
+    if (!hasExternalId) {
+      await t.rollback();
+      return fail(
+        res,
+        500,
+        "The MemberInfo model has no external_id attribute, but membershipdetail.MemberId references it. Add it to the model.",
+      );
+    }
+
     // 2) re-use the member if the same phone + same name already exists, otherwise create one
     const sameNumber = await MemberInfo.findAll({
       where: { Mobile: request.phone },
@@ -396,19 +415,33 @@ exports.approveRequest = async (req, res) => {
         Gender: genderValue(MemberInfo, request.gender),
         DateOfBirth: request.dateOfBirth,
         Mobile: request.phone,
+        external_id: await nextExternalId(MemberInfo, t), // required by the FK
         ...extras,
       };
       if (request.email) memberPayload.Email = request.email;
       if (request.address) memberPayload.AddressStreet1 = request.address;
       member = await MemberInfo.create(memberPayload, { transaction: t });
-    } else if (Object.keys(extras).length) {
-      // existing member: refresh the membership info on their row
-      await member.update(extras, { transaction: t });
+    } else {
+      // existing member: refresh the membership info on their row, and give
+      // them an external_id if they never had one
+      const update = { ...extras };
+      if (member.external_id == null) {
+        update.external_id = await nextExternalId(MemberInfo, t);
+      }
+      if (Object.keys(update).length) {
+        await member.update(update, { transaction: t });
+      }
+    }
+
+    if (member.external_id == null) {
+      throw new Error(
+        "The member has no external_id, so a membership cannot be linked to it.",
+      );
     }
 
     // 3) create the membership the same way POST /members/:memberId/memberships does
     const membershipPayload = {
-      MemberId: member.external_id ?? member.Id,
+      MemberId: member.external_id, // FK -> memberinformation.external_id
       RegistryDate: registryDate,
       ExpiryDate: expiryDate,
     };
