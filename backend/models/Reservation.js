@@ -6,7 +6,7 @@ module.exports = (sequelize, DataTypes) => {
 
       // which page the booking came from
       type: {
-        type: DataTypes.ENUM("spa", "beauty", "Gift"),
+        type: DataTypes.ENUM("spa", "beauty", "gift"),
         allowNull: false,
       },
 
@@ -15,26 +15,32 @@ module.exports = (sequelize, DataTypes) => {
       email: { type: DataTypes.STRING(160), allowNull: false },
       phone: { type: DataTypes.STRING(40), allowNull: false },
 
-      // schedule
+      // schedule (for gifts: the date/time the request was made)
       date: { type: DataTypes.DATEONLY, allowNull: false },
       time: { type: DataTypes.TIME, allowNull: false },
       hours: { type: DataTypes.INTEGER, allowNull: true }, // spa only
 
-      // what was booked (treatment / service / package title)
+      // what was booked (treatment / service / package / voucher title)
       serviceName: { type: DataTypes.STRING(160), allowNull: true },
 
-      // "form" = main reservation form, "package" = spa package popup, "service" = beauty popup
       source: {
         type: DataTypes.ENUM("form", "package", "service"),
         allowNull: false,
         defaultValue: "form",
       },
 
-      // selected therapist (spa) / expert (beauty) - taken from the CMS content
       staffId: { type: DataTypes.INTEGER, allowNull: true },
       staffName: { type: DataTypes.STRING(160), allowNull: true },
 
       message: { type: DataTypes.TEXT, allowNull: true },
+
+      // gift voucher fields (only used when type === "gift")
+      amount: { type: DataTypes.DECIMAL(10, 2), allowNull: true },
+      recipientName: { type: DataTypes.STRING(120), allowNull: true },
+      recipientEmail: { type: DataTypes.STRING(160), allowNull: true },
+      delivery: { type: DataTypes.STRING(20), allowNull: true },
+      paymentMethod: { type: DataTypes.STRING(60), allowNull: true },
+      paymentProvider: { type: DataTypes.STRING(60), allowNull: true },
 
       status: {
         type: DataTypes.ENUM("pending", "confirmed", "completed", "cancelled"),
@@ -50,7 +56,7 @@ module.exports = (sequelize, DataTypes) => {
     },
     {
       tableName: "Reservations",
-      timestamps: true, // createdAt, updatedAt
+      timestamps: true,
       indexes: [
         { fields: ["type"] },
         { fields: ["date"] },
