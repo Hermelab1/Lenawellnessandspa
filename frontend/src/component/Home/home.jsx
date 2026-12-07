@@ -761,7 +761,7 @@ const GiftVoucherModal = ({ lead, details, tagline, onClose }) => {
       aria-label="Gift voucher request"
     >
       <div
-        className="relative my-4 grid w-full max-w-5xl overflow-hidden rounded-3xl bg-[#0B2545] text-white shadow-2xl md:grid-cols-5"
+        className="relative my-4 grid w-full overflow-hidden rounded-3xl bg-[#0B2545] text-white shadow-2xl md:grid-cols-5"
         onClick={(e) => e.stopPropagation()}
       >
         <button
