@@ -668,7 +668,20 @@ const emptyVoucherForm = {
 
 const submitGiftVoucher = async (payload) => {
   try {
-    const res = await webApi.createGiftVoucherRequest(payload)
+    const res = await webApi.createReservation({
+      type: 'gift',
+      name: payload.fullName,
+      phone: payload.phone,
+      email: payload.email,
+      recipientName: payload.recipientName,
+      serviceName: payload.voucherType,
+      amount: payload.amount,
+      delivery: payload.delivery,
+      recipientEmail: payload.recipientEmail,
+      paymentMethod: payload.paymentMethod,
+      paymentProvider: payload.paymentProvider,
+      message: payload.message,
+    })
     return res?.success
       ? { ok: true }
       : { ok: false, message: res?.message || 'Could not send your request.' }
