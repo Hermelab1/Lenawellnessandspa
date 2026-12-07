@@ -4,10 +4,13 @@ const Reservation = db.Reservation;
 
 const smstemplate = require("./smstemplatecontroller");
 
-const TYPES = ["spa", "beauty"];
+const TYPES = ["spa", "beauty", "gift"];
 const STATUSES = ["pending", "confirmed", "completed", "cancelled"];
 const SOURCES = ["form", "package", "service"];
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+// who receives the "new appointment request" SMS
+const NEW_REQUEST_PHONE = process.env.NEW_REQUEST_PHONE || "0929085641";
 
 const clean = (v, max) => (v == null ? "" : String(v).trim().slice(0, max));
 
@@ -17,6 +20,13 @@ const todayString = () => {
   const mm = String(d.getMonth() + 1).padStart(2, "0");
   const dd = String(d.getDate()).padStart(2, "0");
   return `${d.getFullYear()}-${mm}-${dd}`;
+};
+
+// current time as HH:MM:SS in the server's local time zone
+const nowString = () => {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, "0");
+  return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 };
 
 // "14:30:00" -> "2:30 PM"
@@ -29,15 +39,103 @@ const prettyTime = (t) => {
   return `${h % 12 || 12}:${String(m || 0).padStart(2, "0")} ${ap}`;
 };
 
-// Sends the "reservation_approve" SMS template. Never throws.
-const notifyApproved = (item) =>
-  smstemplate.sendTemplateSms("reservation_approve", item.phone, {
-    name: item.name,
-    date: item.date,
-    time: prettyTime(item.time),
-    service: item.serviceName || "",
-    staff: item.staffName || "",
+// Sends the "reservation_approve" SMS template to the customer. Never throws.
+const notifyApproved = async (item) => {
+  try {
+    return await smstemplate.sendTemplateSms(
+      "reservation_approve",
+      item.phone,
+      {
+        name: item.name,
+        date: item.date,
+        time: prettyTime(item.time),
+        service: item.serviceName || "",
+        staff: item.staffName || "",
+      },
+    );
+  } catch (err) {
+    console.error("notifyApproved:", err);
+    return { sent: false, reason: "SMS failed" };
+  }
+};
+
+// Sends the "new_appointment" SMS template to the default phone. Never throws.
+const notifyNewRequest = async (name, phone) => {
+  try {
+    return await smstemplate.sendTemplateSms(
+      "new_appointment",
+      NEW_REQUEST_PHONE,
+      { name, phone },
+    );
+  } catch (err) {
+    console.error("notifyNewRequest:", err);
+    return { sent: false, reason: "SMS failed" };
+  }
+};
+
+/* ---------- gift voucher request (called from createReservation) ---------- */
+const createGiftVoucher = async (b, res) => {
+  const name = clean(b.name || b.fullName, 120);
+  const phone = clean(b.phone, 40);
+  const email = clean(b.email, 160).toLowerCase();
+  const recipientName = clean(b.recipientName, 120);
+  const recipientEmail = clean(b.recipientEmail, 160).toLowerCase();
+  const serviceName = clean(b.serviceName || b.voucherType, 160);
+  const delivery = b.delivery === "email" ? "email" : "pickup";
+  const paymentMethod = clean(b.paymentMethod, 60);
+  const paymentProvider = clean(b.paymentProvider, 60) || paymentMethod;
+  const message = clean(b.message, 300) || null;
+  const amount = Number(b.amount);
+
+  if (!name || !phone || !recipientName || !serviceName || !paymentMethod) {
+    return res.status(400).json({
+      success: false,
+      message:
+        "Name, phone, recipient, voucher type and payment method are required.",
+    });
+  }
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return res.status(400).json({ success: false, message: "Invalid amount." });
+  }
+  if (email && !EMAIL_RE.test(email)) {
+    return res
+      .status(400)
+      .json({ success: false, message: "Invalid email address." });
+  }
+  if (delivery === "email" && !EMAIL_RE.test(recipientEmail)) {
+    return res
+      .status(400)
+      .json({ success: false, message: "Invalid recipient email." });
+  }
+
+  const reservation = await Reservation.create({
+    type: "gift",
+    name,
+    email, // may be "" (column is NOT NULL, so an empty string is stored)
+    phone,
+    date: todayString(),
+    time: nowString(),
+    serviceName,
+    source: "form",
+    message,
+    amount,
+    recipientName,
+    recipientEmail: delivery === "email" ? recipientEmail : null,
+    delivery,
+    paymentMethod,
+    paymentProvider,
   });
+
+  // The request is saved even if the SMS fails
+  const sms = await notifyNewRequest(name, phone);
+
+  return res.status(201).json({
+    success: true,
+    message: "Gift voucher request received.",
+    data: reservation,
+    sms,
+  });
+};
 
 /* ---------- PUBLIC: create a reservation ---------- */
 exports.createReservation = async (req, res) => {
@@ -45,6 +143,10 @@ exports.createReservation = async (req, res) => {
     const b = req.body || {};
 
     const type = clean(b.type, 10).toLowerCase();
+
+    // gift vouchers have their own fields and validation
+    if (type === "gift") return await createGiftVoucher(b, res);
+
     const name = clean(b.name, 120);
     const email = clean(b.email, 160).toLowerCase();
     const phone = clean(b.phone, 40);
@@ -128,10 +230,14 @@ exports.createReservation = async (req, res) => {
       message,
     });
 
+    // Remove this line if only gift vouchers should send the SMS
+    const sms = await notifyNewRequest(name, phone);
+
     return res.status(201).json({
       success: true,
       message: "Reservation received.",
       data: reservation,
+      sms,
     });
   } catch (err) {
     console.error("createReservation:", err);
@@ -157,7 +263,12 @@ exports.getReservations = async (req, res) => {
     if (from && to) where.date = { [Op.between]: [from, to] };
     if (search) {
       const like = { [Op.like]: `%${search}%` };
-      where[Op.or] = [{ name: like }, { email: like }, { phone: like }];
+      where[Op.or] = [
+        { name: like },
+        { email: like },
+        { phone: like },
+        { recipientName: like },
+      ];
     }
 
     const { rows, count } = await Reservation.findAndCountAll({
@@ -304,7 +415,6 @@ exports.approveReservation = async (req, res) => {
     item.status = "confirmed";
     await item.save();
 
-    // The approval is saved even if the SMS fails; the result tells the UI.
     const sms = wasConfirmed
       ? { sent: false, reason: "Already approved" }
       : await notifyApproved(item);
