@@ -9,6 +9,15 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_RE = /^\+?[0-9\s\-()]{7,20}$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
+/* ---------- models ----------
+   Models can be handed in from the routes file (same way the other
+   controllers get them) and fall back to ../models */
+let boundModels = null;
+exports.bindModels = (m) => {
+  boundModels = m;
+};
+const M = () => ({ ...db, ...(boundModels || {}) });
+
 /* ---------- helpers ---------- */
 // trims, collapses whitespace and limits the length
 const clean = (v, max) =>
@@ -44,6 +53,23 @@ const todayString = () => {
 
 const fail = (res, status, message) =>
   res.status(status).json({ success: false, message });
+
+// readable message from Sequelize / MySQL errors
+const describeError = (err) =>
+  err?.parent?.sqlMessage ||
+  err?.original?.message ||
+  (Array.isArray(err?.errors) && err.errors.map((e) => e.message).join("; ")) ||
+  err?.message ||
+  "Unknown error";
+
+// Gender is stored as 1/2 on a numeric column, or as text on a string/enum column
+const genderValue = (Model, gender) => {
+  const type = Model?.rawAttributes?.Gender?.type;
+  const key = type && (type.key || type.constructor?.key);
+  const numeric = ["INTEGER", "TINYINT", "SMALLINT", "MEDIUMINT", "BIGINT"];
+  if (!key || numeric.includes(key)) return gender === "Male" ? 1 : 2;
+  return gender;
+};
 
 // Sets obj[column] = value using the first column name that really exists on
 // the model, so this works whatever your MemberInfo table calls these columns.
@@ -84,6 +110,7 @@ const buildMemberExtras = (Model, request, m) => {
 ===================================================== */
 exports.createRequest = async (req, res) => {
   try {
+    const { MembershipRequest } = M();
     const b = req.body || {};
 
     const planTitle = clean(b.planTitle, 160);
@@ -140,7 +167,7 @@ exports.createRequest = async (req, res) => {
     }
 
     // ---- stop double submissions / duplicates ----
-    const duplicate = await db.MembershipRequest.findOne({
+    const duplicate = await MembershipRequest.findOne({
       where: { phone, planTitle, status: "pending", isDeleted: false },
     });
     if (duplicate) {
@@ -151,7 +178,7 @@ exports.createRequest = async (req, res) => {
       );
     }
 
-    const created = await db.MembershipRequest.create({
+    const created = await MembershipRequest.create({
       planTitle,
       planPrice,
       fullName,
@@ -183,6 +210,7 @@ exports.createRequest = async (req, res) => {
 ===================================================== */
 exports.getRequests = async (req, res) => {
   try {
+    const { MembershipRequest } = M();
     const { status, search } = req.query;
     const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
     const limit = Math.min(
@@ -197,7 +225,7 @@ exports.getRequests = async (req, res) => {
       where[Op.or] = [{ fullName: like }, { phone: like }, { email: like }];
     }
 
-    const { rows, count } = await db.MembershipRequest.findAndCountAll({
+    const { rows, count } = await MembershipRequest.findAndCountAll({
       where,
       order: [["Id", "DESC"]],
       limit,
@@ -223,13 +251,14 @@ exports.getRequests = async (req, res) => {
 /* ---------- ADMIN: counts per status ---------- */
 exports.getRequestStats = async (req, res) => {
   try {
-    const rows = await db.MembershipRequest.findAll({
+    const { MembershipRequest } = M();
+    const rows = await MembershipRequest.findAll({
       attributes: [
         "status",
         [
-          db.MembershipRequest.sequelize.fn(
+          MembershipRequest.sequelize.fn(
             "COUNT",
-            db.MembershipRequest.sequelize.col("Id"),
+            MembershipRequest.sequelize.col("Id"),
           ),
           "count",
         ],
@@ -255,7 +284,8 @@ exports.getRequestStats = async (req, res) => {
 /* ---------- ADMIN: get one ---------- */
 exports.getRequestById = async (req, res) => {
   try {
-    const item = await db.MembershipRequest.findOne({
+    const { MembershipRequest } = M();
+    const item = await MembershipRequest.findOne({
       where: { Id: req.params.id, isDeleted: false },
     });
     if (!item) return fail(res, 404, "Request not found.");
@@ -268,16 +298,35 @@ exports.getRequestById = async (req, res) => {
 
 /* =====================================================
    ADMIN: approve -> creates/updates MemberInfo + creates MembershipDetail
-   -> sends the "membership_welcome" SMS template
+   -> sends the "welcome_sms" SMS template
    body: { MembershipTypeId?, ServiceTypeId?, MembershipNo?, RegistryDate?,
            ExpiryDate, sendSms? (default true) }
 ===================================================== */
 exports.approveRequest = async (req, res) => {
-  const t = await db.sequelize.transaction();
+  const models = M();
+  const { MemberInfo, MembershipDetail, MembershipRequest, MembershipType } =
+    models;
+  const sequelize = models.sequelize || MembershipRequest?.sequelize;
+
+  const missing = [
+    "MemberInfo",
+    "MembershipDetail",
+    "MembershipRequest",
+  ].filter((n) => !models[n]);
+  if (missing.length || !sequelize) {
+    console.error("approveRequest: models not found ->", missing.join(", "));
+    return fail(
+      res,
+      500,
+      `Server setup problem: model(s) not found: ${missing.join(", ") || "sequelize"}.`,
+    );
+  }
+
+  const t = await sequelize.transaction();
   try {
     const b = req.body || {};
 
-    const request = await db.MembershipRequest.findOne({
+    const request = await MembershipRequest.findOne({
       where: { Id: req.params.id, isDeleted: false },
       transaction: t,
     });
@@ -310,7 +359,7 @@ exports.approveRequest = async (req, res) => {
     const membershipNo = clean(b.MembershipNo, 60);
 
     // 1) claim the request first - a second admin approving at the same moment gets a 409
-    const [claimed] = await db.MembershipRequest.update(
+    const [claimed] = await MembershipRequest.update(
       { status: "approved", reviewedAt: new Date(), rejectReason: null },
       { where: { Id: request.Id, status: "pending" }, transaction: t },
     );
@@ -324,7 +373,7 @@ exports.approveRequest = async (req, res) => {
     }
 
     // 2) re-use the member if the same phone + same name already exists, otherwise create one
-    const sameNumber = await db.MemberInfo.findAll({
+    const sameNumber = await MemberInfo.findAll({
       where: { Mobile: request.phone },
       transaction: t,
     });
@@ -333,7 +382,7 @@ exports.approveRequest = async (req, res) => {
     );
     const existingMember = Boolean(member);
 
-    const extras = buildMemberExtras(db.MemberInfo, request, {
+    const extras = buildMemberExtras(MemberInfo, request, {
       typeId,
       serviceId,
       membershipNo,
@@ -344,14 +393,14 @@ exports.approveRequest = async (req, res) => {
     if (!member) {
       const memberPayload = {
         Name: request.fullName,
-        Gender: request.gender === "Male" ? 1 : 2, // same codes the Members page uses
+        Gender: genderValue(MemberInfo, request.gender),
         DateOfBirth: request.dateOfBirth,
         Mobile: request.phone,
         ...extras,
       };
       if (request.email) memberPayload.Email = request.email;
       if (request.address) memberPayload.AddressStreet1 = request.address;
-      member = await db.MemberInfo.create(memberPayload, { transaction: t });
+      member = await MemberInfo.create(memberPayload, { transaction: t });
     } else if (Object.keys(extras).length) {
       // existing member: refresh the membership info on their row
       await member.update(extras, { transaction: t });
@@ -367,12 +416,12 @@ exports.approveRequest = async (req, res) => {
     if (serviceId) membershipPayload.ServiceTypeId = serviceId;
     if (membershipNo) membershipPayload.MembershipNo = membershipNo;
 
-    const membership = await db.MembershipDetail.create(membershipPayload, {
+    const membership = await MembershipDetail.create(membershipPayload, {
       transaction: t,
     });
 
     // 4) link everything back on the request
-    await db.MembershipRequest.update(
+    await MembershipRequest.update(
       { memberId: member.Id, membershipId: membership.Id },
       { where: { Id: request.Id }, transaction: t },
     );
@@ -382,30 +431,29 @@ exports.approveRequest = async (req, res) => {
     // 5) welcome SMS (after commit: the approval is kept even if the SMS fails)
     let sms = { sent: false, reason: "SMS not requested" };
     if (b.sendSms !== false) {
-      let planName = request.planTitle;
       try {
-        if (typeId && db.MembershipType) {
-          const mt = await db.MembershipType.findByPk(typeId);
-          if (mt && mt.Name) planName = mt.Name;
+        let planName = request.planTitle;
+        if (typeId && MembershipType) {
+          const mt = await MembershipType.findByPk(typeId);
+          const n = mt && (mt.Name || mt.name);
+          if (n) planName = n;
         }
-      } catch (e) {
-        /* fall back to the plan the customer chose */
-      }
 
-      sms = await smstemplate.sendTemplateSms(
-        "membership_welcome",
-        request.phone,
-        {
+        // "welcome_sms" is the template that exists in your SMS templates list
+        sms = await smstemplate.sendTemplateSms("welcome_sms", request.phone, {
           name: request.fullName,
           plan: planName,
           membershipNo: membership.MembershipNo || membershipNo || "-",
           startDate: registryDate,
           expiryDate,
-        },
-      );
+        });
+      } catch (smsErr) {
+        console.error("approveRequest SMS:", smsErr);
+        sms = { sent: false, reason: "SMS failed" };
+      }
     }
 
-    const fresh = await db.MembershipRequest.findByPk(request.Id);
+    const fresh = await MembershipRequest.findByPk(request.Id);
     return res.json({
       success: true,
       message: existingMember
@@ -424,8 +472,9 @@ exports.approveRequest = async (req, res) => {
       sms,
     });
   } catch (err) {
-    await t.rollback();
-    console.error("approveRequest:", err);
+    if (!t.finished) await t.rollback().catch(() => {});
+    console.error("approveRequest:", err?.parent?.sqlMessage || "", err);
+
     if (err.name === "SequelizeUniqueConstraintError") {
       return fail(
         res,
@@ -433,22 +482,30 @@ exports.approveRequest = async (req, res) => {
         "That membership number is already in use. Use a different one.",
       );
     }
-    return fail(res, 500, "Could not approve the request.");
+    return res.status(500).json({
+      success: false,
+      message: "Could not approve the request.",
+      // shown only outside production, so you can see the real reason
+      ...(process.env.NODE_ENV !== "production" && {
+        error: describeError(err),
+      }),
+    });
   }
 };
 
 /* ---------- ADMIN: reject (pending only) ---------- */
 exports.rejectRequest = async (req, res) => {
   try {
+    const { MembershipRequest } = M();
     const reason = clean((req.body || {}).reason, 255) || null;
-    const [affected] = await db.MembershipRequest.update(
+    const [affected] = await MembershipRequest.update(
       { status: "rejected", rejectReason: reason, reviewedAt: new Date() },
       { where: { Id: req.params.id, status: "pending", isDeleted: false } },
     );
     if (affected !== 1)
       return fail(res, 409, "Only pending requests can be rejected.");
 
-    const item = await db.MembershipRequest.findByPk(req.params.id);
+    const item = await MembershipRequest.findByPk(req.params.id);
     return res.json({
       success: true,
       message: "Request rejected.",
@@ -463,14 +520,15 @@ exports.rejectRequest = async (req, res) => {
 /* ---------- ADMIN: reopen a rejected request ---------- */
 exports.reopenRequest = async (req, res) => {
   try {
-    const [affected] = await db.MembershipRequest.update(
+    const { MembershipRequest } = M();
+    const [affected] = await MembershipRequest.update(
       { status: "pending", rejectReason: null, reviewedAt: null },
       { where: { Id: req.params.id, status: "rejected", isDeleted: false } },
     );
     if (affected !== 1)
       return fail(res, 409, "Only rejected requests can be reopened.");
 
-    const item = await db.MembershipRequest.findByPk(req.params.id);
+    const item = await MembershipRequest.findByPk(req.params.id);
     return res.json({
       success: true,
       message: "Request reopened.",
@@ -485,7 +543,8 @@ exports.reopenRequest = async (req, res) => {
 /* ---------- ADMIN: soft delete (approved ones are kept as history) ---------- */
 exports.deleteRequest = async (req, res) => {
   try {
-    const item = await db.MembershipRequest.findOne({
+    const { MembershipRequest } = M();
+    const item = await MembershipRequest.findOne({
       where: { Id: req.params.id, isDeleted: false },
     });
     if (!item) return fail(res, 404, "Request not found.");
