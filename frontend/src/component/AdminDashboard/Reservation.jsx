@@ -29,6 +29,19 @@ const STATUS_META = {
   },
 }
 
+const TYPE_META = {
+  spa: { label: 'Spa', cls: 'bg-[#0B2545] text-[#A3E635]' },
+  beauty: { label: 'Beauty', cls: 'bg-[#A3E635]/30 text-[#365314]' },
+  gift: { label: 'Gift', cls: 'bg-fuchsia-100 text-fuchsia-800' },
+}
+
+const TYPE_FILTERS = [
+  ['', 'All'],
+  ['spa', 'Spa'],
+  ['beauty', 'Beauty'],
+  ['gift', 'Gift'],
+]
+
 const SOURCE_LABEL = {
   form: 'Reservation form',
   package: 'Package popup',
@@ -38,6 +51,8 @@ const SOURCE_LABEL = {
 const emptyStats = { pending: 0, confirmed: 0, completed: 0, cancelled: 0, total: 0 }
 
 const errMsg = (err, fallback) => err?.response?.data?.message || err?.message || fallback
+
+const money = (v) => `${Number(v || 0).toLocaleString()} ETB`
 
 const todayLocal = () => {
   const d = new Date()
@@ -95,15 +110,16 @@ const StatusBadge = ({ status }) => {
   )
 }
 
-const TypeBadge = ({ type }) => (
-  <span
-    className={`inline-block rounded-md px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider ${
-      type === 'spa' ? 'bg-[#0B2545] text-[#A3E635]' : 'bg-[#A3E635]/30 text-[#365314]'
-    }`}
-  >
-    {type === 'spa' ? 'Spa' : 'Beauty'}
-  </span>
-)
+const TypeBadge = ({ type }) => {
+  const meta = TYPE_META[type] || TYPE_META.spa
+  return (
+    <span
+      className={`inline-block rounded-md px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider ${meta.cls}`}
+    >
+      {meta.label}
+    </span>
+  )
+}
 
 const Toast = ({ toast, onClose }) => {
   if (!toast) return null
@@ -397,7 +413,7 @@ const Reservation = () => {
         <div>
           <h1 className="text-2xl font-bold text-[#0B2545]">Reservations</h1>
           <p className="text-sm text-gray-500">
-            Review and approve bookings from the Spa and Beauty Salon pages.
+            Review and approve bookings from the Spa and Beauty Salon pages, and gift voucher requests.
           </p>
         </div>
         <button
@@ -438,11 +454,7 @@ const Reservation = () => {
       {/* Filters */}
       <div className="mt-5 flex flex-wrap items-center gap-3 rounded-xl border border-gray-200 bg-white p-3">
         <div className="inline-flex overflow-hidden rounded-lg border border-gray-300">
-          {[
-            ['', 'All'],
-            ['spa', 'Spa'],
-            ['beauty', 'Beauty'],
-          ].map(([value, label]) => (
+          {TYPE_FILTERS.map(([value, label]) => (
             <button
               key={value || 'all'}
               type="button"
@@ -523,61 +535,76 @@ const Reservation = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              {rows.map((item) => (
-                <tr key={item.Id} className="align-top hover:bg-gray-50/60">
-                  <td className="px-4 py-3">
-                    <div className="font-semibold text-[#0B2545]">{item.name}</div>
-                    <div className="text-xs text-gray-500">{item.phone}</div>
-                    <div className="text-xs text-gray-500">{item.email}</div>
-                  </td>
-                  <td className="px-4 py-3">
-                    <TypeBadge type={item.type} />
-                    <div className="mt-1 text-[#0B2545]">{item.serviceName || '—'}</div>
-                  </td>
-                  <td className="px-4 py-3 text-[#0B2545]">
-                    {item.staffName || <span className="text-gray-400">Any available</span>}
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="text-[#0B2545]">{formatDate(item.date)}</div>
-                    <div className="text-xs text-gray-500">
-                      {formatTime(item.time)}
-                      {item.hours ? ` · ${item.hours} ${item.hours === 1 ? 'hour' : 'hours'}` : ''}
-                    </div>
-                  </td>
-                  <td className="px-4 py-3">
-                    <StatusBadge status={item.status} />
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="flex flex-col gap-2">
-                      <ActionButtons
-                        item={item}
-                        busy={busyId === item.Id}
-                        onApprove={approve}
-                        onComplete={complete}
-                        onCancel={askCancel}
-                        onReopen={reopen}
-                      />
-                      <div className="flex gap-3 text-xs font-semibold">
-                        <button
-                          type="button"
-                          onClick={() => setSelected(item)}
-                          className="text-[#0B2545] hover:underline"
-                        >
-                          View details
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busyId === item.Id}
-                          onClick={() => askDelete(item)}
-                          className="text-rose-600 hover:underline disabled:opacity-50"
-                        >
-                          Delete
-                        </button>
+              {rows.map((item) => {
+                const isGift = item.type === 'gift'
+                return (
+                  <tr key={item.Id} className="align-top hover:bg-gray-50/60">
+                    <td className="px-4 py-3">
+                      <div className="font-semibold text-[#0B2545]">{item.name}</div>
+                      <div className="text-xs text-gray-500">{item.phone}</div>
+                      <div className="text-xs text-gray-500">{item.email}</div>
+                    </td>
+                    <td className="px-4 py-3">
+                      <TypeBadge type={item.type} />
+                      <div className="mt-1 text-[#0B2545]">{item.serviceName || '—'}</div>
+                      {isGift && (
+                        <div className="text-xs text-gray-500">
+                          For {item.recipientName || '—'} · {money(item.amount)}
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-[#0B2545]">
+                      {isGift ? (
+                        <span className="text-gray-400">—</span>
+                      ) : (
+                        item.staffName || <span className="text-gray-400">Any available</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3">
+                      {isGift && (
+                        <div className="text-[11px] font-semibold uppercase text-gray-400">Requested</div>
+                      )}
+                      <div className="text-[#0B2545]">{formatDate(item.date)}</div>
+                      <div className="text-xs text-gray-500">
+                        {formatTime(item.time)}
+                        {item.hours ? ` · ${item.hours} ${item.hours === 1 ? 'hour' : 'hours'}` : ''}
                       </div>
-                    </div>
-                  </td>
-                </tr>
-              ))}
+                    </td>
+                    <td className="px-4 py-3">
+                      <StatusBadge status={item.status} />
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex flex-col gap-2">
+                        <ActionButtons
+                          item={item}
+                          busy={busyId === item.Id}
+                          onApprove={approve}
+                          onComplete={complete}
+                          onCancel={askCancel}
+                          onReopen={reopen}
+                        />
+                        <div className="flex gap-3 text-xs font-semibold">
+                          <button
+                            type="button"
+                            onClick={() => setSelected(item)}
+                            className="text-[#0B2545] hover:underline"
+                          >
+                            View details
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busyId === item.Id}
+                            onClick={() => askDelete(item)}
+                            className="text-rose-600 hover:underline disabled:opacity-50"
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      </div>
+                    </td>
+                  </tr>
+                )
+              })}
             </tbody>
           </table>
         </div>
@@ -678,28 +705,59 @@ const Reservation = () => {
               </a>
             </Detail>
             <Detail label="Email">
-              <a href={`mailto:${selected.email}`} className="underline">
-                {selected.email}
-              </a>
+              {selected.email ? (
+                <a href={`mailto:${selected.email}`} className="underline">
+                  {selected.email}
+                </a>
+              ) : (
+                ''
+              )}
             </Detail>
-            <Detail label="Service / package">{selected.serviceName}</Detail>
-            <Detail label={selected.type === 'spa' ? 'Therapist' : 'Expert'}>
-              {selected.staffName || 'Any available'}
+            <Detail label={selected.type === 'gift' ? 'Voucher for' : 'Service / package'}>
+              {selected.serviceName}
             </Detail>
-            <Detail label="Booked from">{SOURCE_LABEL[selected.source] || selected.source}</Detail>
-            <Detail label="Date">{formatDate(selected.date)}</Detail>
-            <Detail label="Time">{formatTime(selected.time)}</Detail>
+
+            {selected.type !== 'gift' && (
+              <Detail label={selected.type === 'spa' ? 'Therapist' : 'Expert'}>
+                {selected.staffName || 'Any available'}
+              </Detail>
+            )}
+            {selected.type !== 'gift' && (
+              <Detail label="Booked from">{SOURCE_LABEL[selected.source] || selected.source}</Detail>
+            )}
+
+            <Detail label={selected.type === 'gift' ? 'Date requested' : 'Date'}>
+              {formatDate(selected.date)}
+            </Detail>
+            <Detail label={selected.type === 'gift' ? 'Time requested' : 'Time'}>
+              {formatTime(selected.time)}
+            </Detail>
+
             {selected.type === 'spa' && (
               <Detail label="Duration">
                 {selected.hours ? `${selected.hours} ${selected.hours === 1 ? 'hour' : 'hours'}` : ''}
               </Detail>
             )}
+
+            {selected.type === 'gift' && (
+              <>
+                <Detail label="Recipient">{selected.recipientName}</Detail>
+                <Detail label="Amount">{money(selected.amount)}</Detail>
+                <Detail label="Delivery">
+                  {selected.delivery === 'email'
+                    ? `By email (${selected.recipientEmail || '—'})`
+                    : 'Pick up at Lena'}
+                </Detail>
+                <Detail label="Payment">{selected.paymentProvider || selected.paymentMethod}</Detail>
+              </>
+            )}
+
             <Detail label="Received">{formatDateTime(selected.createdAt)}</Detail>
           </dl>
           {selected.message && (
             <div className="mt-4 rounded-lg bg-gray-50 p-3">
               <div className="text-[11px] font-semibold uppercase tracking-wider text-gray-500">
-                Customer note
+                {selected.type === 'gift' ? 'Voucher message' : 'Customer note'}
               </div>
               <p className="mt-1 whitespace-pre-wrap text-sm text-[#0B2545]">{selected.message}</p>
             </div>
