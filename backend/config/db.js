@@ -1,12 +1,12 @@
 const { Sequelize } = require("sequelize");
-const mysql = require("mysql2/promise");
 const sql = require("mssql");
 
+// ---------- MySQL Environment ----------
 const DB_NAME = process.env.DB_NAME;
 const DB_USER = process.env.DB_USER;
 const DB_PASSWORD = process.env.DB_PASSWORD;
-const DB_HOST = process.env.DB_HOST || "localhost";
-const DB_PORT = Number(process.env.DB_PORT) || 3306;
+const DB_HOST = process.env.DB_HOST;
+const DB_PORT = Number(process.env.DB_PORT || 3306);
 const DB_DIALECT = process.env.DB_DIALECT || "mysql";
 
 // ---------- MySQL (Sequelize) ----------
@@ -15,34 +15,69 @@ let sequelizeInstance = null;
 async function initSequelize() {
   if (sequelizeInstance) return sequelizeInstance;
 
-  const connection = await mysql.createConnection({
-    host: DB_HOST,
-    port: DB_PORT,
-    user: DB_USER,
-    password: DB_PASSWORD,
-  });
+  // Validate required configuration
+  const required = {
+    DB_NAME,
+    DB_USER,
+    DB_PASSWORD,
+    DB_HOST,
+    DB_PORT,
+  };
 
-  await connection.query(
-    `CREATE DATABASE IF NOT EXISTS \`${DB_NAME}\` 
-     CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;`,
-  );
-  console.log(`✅ MySQL database "${DB_NAME}" is ready`);
-  await connection.end();
+  for (const [key, value] of Object.entries(required)) {
+    if (!value || (key === "DB_PORT" && !Number.isInteger(value))) {
+      throw new Error(`Missing or invalid environment variable: ${key}`);
+    }
+  }
+
+  console.log("Connecting to MySQL...");
+  console.log(`MySQL host: ${DB_HOST}`);
+  console.log(`MySQL port: ${DB_PORT}`);
+  console.log(`MySQL database: ${DB_NAME}`);
+
+  const useSSL = process.env.DB_SSL === "true";
 
   sequelizeInstance = new Sequelize(DB_NAME, DB_USER, DB_PASSWORD, {
     host: DB_HOST,
     port: DB_PORT,
     dialect: DB_DIALECT,
     logging: false,
-    define: { freezeTableName: true },
-    pool: { max: 10, min: 0, acquire: 30000, idle: 10000 },
+
+    define: {
+      freezeTableName: true,
+    },
+
+    dialectOptions: useSSL
+      ? {
+          ssl: {
+            ca: process.env.DB_SSL_CA || undefined,
+            rejectUnauthorized: true,
+          },
+        }
+      : {},
+
+    pool: {
+      max: 10,
+      min: 0,
+      acquire: 30000,
+      idle: 10000,
+    },
   });
 
-  return sequelizeInstance;
+  try {
+    await sequelizeInstance.authenticate();
+    console.log("✅ MySQL database connected successfully!");
+
+    return sequelizeInstance;
+  } catch (error) {
+    sequelizeInstance = null;
+    console.error("❌ MySQL connection failed:", error.message);
+    throw error;
+  }
 }
 
-// ---------- SQL Server (mssql) ----------
-// DB_SERVERNAME can be "HOST" or "HOST\\INSTANCE"
+// ---------- SQL Server (MSSQL) ----------
+
 const [serverHost, instanceName] = (process.env.DB_SERVERNAME || "").split(
   "\\",
 );
@@ -52,19 +87,23 @@ const mssqlConfig = {
   password: process.env.DB_PASSWORDSQL,
   server: serverHost || "localhost",
   database: process.env.DB_NAMESQL || "PEDSPMS",
+
   options: {
     encrypt: false,
     trustServerCertificate: true,
     enableArithAbort: true,
   },
-  pool: { max: 10, min: 0, idleTimeoutMillis: 30000 },
+
+  pool: {
+    max: 10,
+    min: 0,
+    idleTimeoutMillis: 30000,
+  },
+
   connectionTimeout: 15000,
   requestTimeout: 60000,
 };
 
-// `port` and `instanceName` are mutually exclusive in the tedious driver.
-// Named instance -> use instanceName (resolved through SQL Browser, UDP 1434).
-// No instance    -> use the port.
 if (instanceName) {
   mssqlConfig.options.instanceName = instanceName;
 } else {
@@ -78,20 +117,28 @@ function getMssqlPool() {
     mssqlPoolPromise = new sql.ConnectionPool(mssqlConfig)
       .connect()
       .then((pool) => {
-        console.log(`✅ Connected to SQL Server: ${mssqlConfig.database}`);
+        console.log("✅ SQL Server connected successfully");
+
         pool.on("error", (err) => {
-          console.error("MSSQL pool error:", err);
-          mssqlPoolPromise = null; // force a fresh pool on next call
+          console.error("MSSQL pool error:", err.message);
+          mssqlPoolPromise = null;
         });
+
         return pool;
       })
       .catch((err) => {
         console.error("❌ SQL Server connection failed:", err.message);
+
         mssqlPoolPromise = null;
         throw err;
       });
   }
+
   return mssqlPoolPromise;
 }
 
-module.exports = { initSequelize, getMssqlPool, sql };
+module.exports = {
+  initSequelize,
+  getMssqlPool,
+  sql,
+};
