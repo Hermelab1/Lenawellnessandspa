@@ -6,7 +6,7 @@ exports.bindModels = (models) => {
   if (!models)
     throw new Error("membershipController.bindModels: models undefined");
   for (const k of [
-    "MemberInfo",
+    "memberinformation",
     "MembershipDetail",
     "MembershipType",
     "ServiceType",
@@ -224,7 +224,7 @@ exports.listMembers = async (req, res) => {
         mt.Name AS MembershipTypeName,
         st.Name AS ServiceTypeName
 
-      FROM MemberInfo mi
+      FROM memberinformation mi
 
       LEFT JOIN (
         SELECT md1.*
@@ -243,7 +243,7 @@ exports.listMembers = async (req, res) => {
       ORDER BY mi.Id ASC
       LIMIT :limit OFFSET :offset`;
 
-    const sequelize = M.MemberInfo.sequelize;
+    const sequelize = M.memberinformation.sequelize;
     const rows = await sequelize.query(sql, {
       type: sequelize.QueryTypes.SELECT,
       replacements: {
@@ -288,9 +288,9 @@ exports.createMember = async (req, res) => {
         );
     }
 
-    t = await M.MemberInfo.sequelize.transaction();
+    t = await M.memberinformation.sequelize.transaction();
 
-    const member = await M.MemberInfo.create(
+    const member = await M.memberinformation.create(
       {
         Name: `${firstName} ${lastName}`.trim(),
         Mobile: phone || null,
@@ -331,7 +331,7 @@ exports.createMember = async (req, res) => {
 
 exports.updateMember = async (req, res) => {
   try {
-    const row = await M.MemberInfo.findByPk(req.params.id);
+    const row = await M.memberinformation.findByPk(req.params.id);
     if (!row) return fail(res, new Error("Member not found"), 404);
     const { firstName = "", lastName = "", phone, email } = req.body;
     await row.update({
@@ -347,7 +347,7 @@ exports.updateMember = async (req, res) => {
 
 exports.deactivateMember = async (req, res) => {
   try {
-    const row = await M.MemberInfo.findByPk(req.params.id);
+    const row = await M.memberinformation.findByPk(req.params.id);
     if (!row) return fail(res, new Error("Member not found"), 404);
     await row.update({ IsActive: false });
     res.json({ success: true });
@@ -358,7 +358,7 @@ exports.deactivateMember = async (req, res) => {
 
 exports.memberImage = async (req, res) => {
   try {
-    const row = await M.MemberInfo.findByPk(req.params.id, {
+    const row = await M.memberinformation.findByPk(req.params.id, {
       attributes: ["Id", "Picture"],
     });
     if (!row || !row.Picture) return res.status(404).end();
@@ -375,7 +375,7 @@ exports.memberImage = async (req, res) => {
 
 /* ---------------- memberships ---------------- */
 const resolveMember = async (localId) => {
-  const m = await M.MemberInfo.findByPk(localId, {
+  const m = await M.memberinformation.findByPk(localId, {
     attributes: ["Id", "external_id"],
   });
   if (!m) throw Object.assign(new Error("Member not found"), { code: 404 });
