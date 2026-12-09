@@ -10,7 +10,7 @@ module.exports = (sequelize, DataTypes) => {
       pageName: {
         type: DataTypes.STRING,
         allowNull: false,
-        unique: true,
+        unique: false,
       },
       subPageName: {
         type: DataTypes.STRING,
