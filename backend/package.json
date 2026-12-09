@@ -29,5 +29,8 @@
     "nodemon": "^3.1.14",
     "sequelize": "^6.37.8",
     "socket.io": "^4.8.4"
+  },
+  "allowScripts": {
+    "bcrypt@6.0.0": true
   }
 }
