@@ -47,15 +47,12 @@ async function initSequelize() {
       freezeTableName: true,
     },
 
-    dialectOptions: useSSL
-      ? {
-          ssl: {
-            require: true,
-            rejectUnauthorized: false, // Required for Aiven's self-signed certs
-          },
-        }
-      : {},
-
+    dialectOptions: {
+      ssl: {
+        require: true,
+        rejectUnauthorized: false, // Required for Aiven
+      },
+    },
     pool: {
       max: 10,
       min: 0,
