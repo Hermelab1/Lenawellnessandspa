@@ -8,6 +8,7 @@ const syncService = require("./services/syncservice");
 const app = express();
 
 const allowedOrigins = [
+  "http://localhost:3000",
   "http://localhost:5000",
   "http://localhost:5001",
   process.env.FRONTEND_URL, // Render frontend domain
