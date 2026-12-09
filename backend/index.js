@@ -7,19 +7,21 @@ const syncService = require("./services/syncservice");
 
 const app = express();
 
-/* ---------- CORS ---------- */
+const allowedOrigins = [
+  "http://localhost:5000",
+  "http://localhost:5001",
+  process.env.FRONTEND_URL, // Render frontend domain
+].filter(Boolean);
+
 app.use(
   cors({
-    origin: [
-      "http://localhost:3000", // Add this line
-      "http://localhost:5000",
-      "http://localhost:5001",
-    ],
+    origin: allowedOrigins,
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization"],
     credentials: true,
   }),
 );
+
 app.options(/.*/, cors());
 
 /* ---------- Body parsers ---------- */
