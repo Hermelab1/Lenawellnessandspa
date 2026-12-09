@@ -18,7 +18,7 @@ exports.bindModels = (models) => {
   console.log("🔗 membershipController bound");
 };
 
-/* ---------------- mappers (DB PascalCase -> frontend camelCase) ---------------- */
+/* ---------------- mappers ---------------- */
 const splitName = (full = "") => {
   const parts = String(full).trim().split(/\s+/);
   return { firstName: parts[0] || "", lastName: parts.slice(1).join(" ") };
@@ -36,12 +36,10 @@ const memberOut = (m) => {
   };
 };
 
-// Row from the raw "member + latest membership" query in listMembers
 const memberWithLatestOut = (r) => {
   const frozen = !!r.isFreeze;
   const hasMembership = r.MembershipDetailId != null;
   return {
-    // ---- member (header) ----
     id: r.MemberId,
     externalId: r.ExternalId,
     memberName: r.MemberName,
@@ -51,7 +49,6 @@ const memberWithLatestOut = (r) => {
     email: r.Email || "",
     isActive: r.MemberIsActive !== 0 && r.MemberIsActive !== false,
 
-    // ---- latest membership (detail); null when the member has none ----
     membershipId: r.MembershipDetailId,
     membershipNo: r.MembershipNo,
     startDate: r.RegistryDate,
@@ -114,12 +111,15 @@ const fail = (res, e, code = 500) =>
 
 const toBool = (v) => v === true || v === "true" || v === "1" || v === 1;
 
-/* ---------------- generic lookup CRUD (membership types / service types) ---------------- */
+/* ---------------- generic lookup CRUD ---------------- */
 const lookupCrud = (modelKey, hasPriceFields) => ({
   list: async (req, res) => {
     try {
       const where = toBool(req.query.activeOnly) ? { IsActive: true } : {};
-      const rows = await M[modelKey].findAll({ where, order: [["Id", "ASC"]] });
+      const rows = await M[modelKey].findAll({
+        where,
+        order: [["Id", "ASC"]],
+      });
       res.json(rows.map(typeOut));
     } catch (e) {
       fail(res, e);
@@ -181,20 +181,14 @@ const lookupCrud = (modelKey, hasPriceFields) => ({
   },
 });
 
-// Change false -> true only after adding Price/DurationDays to the MembershipType model + table
 exports.membershipTypes = lookupCrud("MembershipType", false);
 exports.serviceTypes = lookupCrud("ServiceType", false);
 
 /* ---------------- members ---------------- */
-
-// Which member column membershipdetail.MemberId points to.
-// false = memberinformation.Id (matches your SQL), true = memberinformation.external_id.
-// Used by the list query, getMemberships, createMembership and createMember.
 const LINK_BY_EXTERNAL_ID = false;
 const MEMBER_JOIN_COL = LINK_BY_EXTERNAL_ID ? "mi.external_id" : "mi.Id";
 const linkValue = (m) => (LINK_BY_EXTERNAL_ID ? m.external_id : m.Id);
 
-// One row per member (header) + their latest membership (detail)
 exports.listMembers = async (req, res) => {
   try {
     const page = Math.max(Number(req.query.page) || 1, 1);
@@ -205,6 +199,7 @@ exports.listMembers = async (req, res) => {
       ? `WHERE (mi.Name LIKE :s OR mi.Mobile LIKE :s OR mi.Email LIKE :s)`
       : "";
 
+    // NOTE: exact CamelCase table names so this works on case-sensitive MySQL
     const sql = `
       SELECT
         mi.Id AS MemberId,
@@ -229,20 +224,20 @@ exports.listMembers = async (req, res) => {
         mt.Name AS MembershipTypeName,
         st.Name AS ServiceTypeName
 
-      FROM memberinformation mi
+      FROM MemberInfo mi
 
       LEFT JOIN (
         SELECT md1.*
-        FROM membershipdetail md1
+        FROM MembershipDetail md1
         INNER JOIN (
           SELECT MemberId, MAX(Id) AS LatestMembershipId
-          FROM membershipdetail
+          FROM MembershipDetail
           GROUP BY MemberId
         ) latest ON latest.LatestMembershipId = md1.Id
       ) md ON md.MemberId = ${MEMBER_JOIN_COL}
 
-      LEFT JOIN membershiptype mt ON mt.Id = md.MembershipTypeId
-      LEFT JOIN servicetype st ON st.Id = md.ServiceTypeId
+      LEFT JOIN MembershipType mt ON mt.Id = md.MembershipTypeId
+      LEFT JOIN ServiceType st ON st.Id = md.ServiceTypeId
 
       ${searchSql}
       ORDER BY mi.Id ASC
@@ -264,8 +259,6 @@ exports.listMembers = async (req, res) => {
   }
 };
 
-// Creates the member (header) and, when `membership` is sent, its first
-// membership (detail) in one transaction: both are saved or neither is.
 exports.createMember = async (req, res) => {
   let t;
   try {
@@ -316,7 +309,7 @@ exports.createMember = async (req, res) => {
             ? Number(membership.serviceTypeId)
             : null,
           RegistryDate: membership.startDate,
-          ExpiryDate: membership.endDate || membership.startDate, // NOT NULL
+          ExpiryDate: membership.endDate || membership.startDate,
           isActive: true,
           isFreeze: false,
           Status: 0,
@@ -356,7 +349,7 @@ exports.deactivateMember = async (req, res) => {
   try {
     const row = await M.MemberInfo.findByPk(req.params.id);
     if (!row) return fail(res, new Error("Member not found"), 404);
-    await row.update({ IsActive: false }); // needs IsActive on the MemberInfo model
+    await row.update({ IsActive: false });
     res.json({ success: true });
   } catch (e) {
     fail(res, e);
@@ -380,8 +373,7 @@ exports.memberImage = async (req, res) => {
   }
 };
 
-/* ---------------- memberships (MembershipDetail) ---------------- */
-// MembershipDetail.MemberId points at MemberInfo.Id or .external_id (see LINK_BY_EXTERNAL_ID).
+/* ---------------- memberships ---------------- */
 const resolveMember = async (localId) => {
   const m = await M.MemberInfo.findByPk(localId, {
     attributes: ["Id", "external_id"],
@@ -432,7 +424,7 @@ exports.createMembership = async (req, res) => {
       MembershipTypeId: Number(b.membershipTypeId),
       ServiceTypeId: b.serviceTypeId ? Number(b.serviceTypeId) : null,
       RegistryDate: b.startDate,
-      ExpiryDate: b.endDate || b.startDate, // ExpiryDate is NOT NULL
+      ExpiryDate: b.endDate || b.startDate,
       isActive: true,
       isFreeze: false,
       Status: 0,
@@ -485,7 +477,6 @@ exports.unfreezeMembership = async (req, res) => {
     if (!row) return fail(res, new Error("Membership not found"), 404);
     if (!row.isFreeze) return fail(res, new Error("Not frozen"), 400);
 
-    // extend expiry by the number of days it was frozen
     const frozenDays = Math.max(
       0,
       Math.round(
