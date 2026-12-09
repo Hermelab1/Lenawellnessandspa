@@ -48,68 +48,82 @@ function mountRoutes() {
   });
 }
 
-/* ---------- Startup ---------- */
 const startServer = async () => {
   try {
+    // 1. Connect to MySQL
     const sequelize = await initSequelize();
-    await sequelize.authenticate();
+
     console.log("✅ MySQL database connected");
 
+    // 2. Initialize models
     db.initModels(sequelize);
-    console.log("🔍 db keys =", Object.keys(db));
 
+    console.log("✅ Models initialized");
+
+    // 3. Bind synchronization models
     syncService.bindModels(db);
 
-    await sequelize.sync({ force: false, alter: false });
+    // 4. Synchronize models
+    await sequelize.sync({
+      force: false,
+      alter: false,
+    });
+
     console.log("✅ Models synchronized");
 
-    // Seed security data
+    // 5. Seed security data
     try {
       console.log("⏳ Seeding security data...");
+
       const seedSecurityData = require("./models/seeddata/moduleseed");
+
       await seedSecurityData();
+
       console.log("✅ Security data seeded");
-    } catch (e) {
-      console.error("❌ Security seeding failed:", e.message);
-      console.error(e.stack);
+    } catch (error) {
+      console.error("❌ Security seeding failed:", error.message);
     }
 
-    // Models are ready, so it is now safe to load routes
+    // 6. Mount routes
     mountRoutes();
 
-    await getMssqlPool();
+    // 7. Start HTTP server BEFORE optional SQL Server sync
+    const PORT = Number(process.env.PORT) || 5001;
 
-    try {
-      const r = await syncService.pullMembers();
-      console.log(`✅ Initial sync done: pulled=${r.pulled}`);
-    } catch (e) {
-      console.error("❌ Initial sync failed:", e.message);
-    }
+    app.listen(PORT, "0.0.0.0", () => {
+      console.log(`🚀 Server running on port ${PORT}`);
+    });
 
+    // 8. Run SQL Server synchronization in background
     const SYNC_INTERVAL = Number(process.env.SYNC_INTERVAL_MS) || 60000;
+
     let running = false;
-    setInterval(async () => {
+
+    const runSync = async () => {
       if (running) return;
+
       running = true;
+
       try {
-        const r = await syncService.pullMembers();
-        if (r.pulled > 0)
-          console.log(`🔁 Auto-sync: pulled ${r.pulled} new member(s)`);
-      } catch (e) {
-        console.error("Auto-pull failed:", e.message);
+        await getMssqlPool();
+
+        const result = await syncService.pullMembers();
+
+        console.log(`✅ Member sync completed: pulled=${result.pulled}`);
+      } catch (error) {
+        console.error("❌ Background member sync failed:", error.message);
       } finally {
         running = false;
       }
-    }, SYNC_INTERVAL);
+    };
 
-    const PORT = process.env.PORT || 5001;
+    // Initial background sync
+    runSync();
 
-    app.listen(PORT, "0.0.0.0", () => {
-      console.log(`Server running on port ${PORT}`);
-    });
+    // Repeat synchronization
+    setInterval(runSync, SYNC_INTERVAL);
   } catch (error) {
-    console.error("❌ Failed to start server");
-    console.error(error);
+    console.error("❌ Failed to start server:", error);
     process.exit(1);
   }
 };
