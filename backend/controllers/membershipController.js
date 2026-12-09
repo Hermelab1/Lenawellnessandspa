@@ -185,9 +185,22 @@ exports.membershipTypes = lookupCrud("MembershipType", false);
 exports.serviceTypes = lookupCrud("ServiceType", false);
 
 /* ---------------- members ---------------- */
-const LINK_BY_EXTERNAL_ID = false;
+// The DB foreign key is MembershipDetail.MemberId -> memberinformation.external_id,
+// so memberships must be linked by external_id.
+const LINK_BY_EXTERNAL_ID = true;
 const MEMBER_JOIN_COL = LINK_BY_EXTERNAL_ID ? "mi.external_id" : "mi.Id";
 const linkValue = (m) => (LINK_BY_EXTERNAL_ID ? m.external_id : m.Id);
+
+// Members created inside this app have no MSSQL id, so they get an external_id
+// from a reserved range that the MSSQL system will never reach (INT max is 2147483647).
+const LOCAL_EXTERNAL_ID_BASE = 1000000000;
+const nextLocalExternalId = async (transaction) => {
+  const max = await M.MemberInfo.max("external_id", {
+    where: { external_id: { [Op.gte]: LOCAL_EXTERNAL_ID_BASE } },
+    transaction,
+  });
+  return (max || LOCAL_EXTERNAL_ID_BASE - 1) + 1;
+};
 
 exports.listMembers = async (req, res) => {
   try {
@@ -278,20 +291,13 @@ exports.createMember = async (req, res) => {
           new Error("Membership type and start date are required"),
           400,
         );
-      if (LINK_BY_EXTERNAL_ID)
-        return fail(
-          res,
-          new Error(
-            "New members have no external_id yet, so a membership can't be created with them.",
-          ),
-          400,
-        );
     }
 
     t = await M.MemberInfo.sequelize.transaction();
 
     const member = await M.MemberInfo.create(
       {
+        external_id: await nextLocalExternalId(t),
         Name: `${firstName} ${lastName}`.trim(),
         Mobile: phone || null,
         Email: email || null,
@@ -379,13 +385,10 @@ const resolveMember = async (localId) => {
     attributes: ["Id", "external_id"],
   });
   if (!m) throw Object.assign(new Error("Member not found"), { code: 404 });
-  if (LINK_BY_EXTERNAL_ID && m.external_id == null)
-    throw Object.assign(
-      new Error(
-        "This member has no external_id (not synced), so memberships can't be linked yet.",
-      ),
-      { code: 400 },
-    );
+  // Members created earlier without an external_id get one now
+  if (LINK_BY_EXTERNAL_ID && m.external_id == null) {
+    await m.update({ external_id: await nextLocalExternalId() });
+  }
   return m;
 };
 
