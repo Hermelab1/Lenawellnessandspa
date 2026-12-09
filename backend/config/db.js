@@ -50,8 +50,8 @@ async function initSequelize() {
     dialectOptions: useSSL
       ? {
           ssl: {
-            ca: process.env.DB_SSL_CA || undefined,
-            rejectUnauthorized: true,
+            require: true,
+            rejectUnauthorized: false, // Required for Aiven's self-signed certs
           },
         }
       : {},
