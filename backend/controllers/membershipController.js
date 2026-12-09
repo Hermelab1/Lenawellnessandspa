@@ -229,20 +229,20 @@ exports.listMembers = async (req, res) => {
         mt.Name AS MembershipTypeName,
         st.Name AS ServiceTypeName
 
-      FROM lenawallness.memberinformation mi
+      FROM memberinformation mi
 
       LEFT JOIN (
         SELECT md1.*
-        FROM lenawallness.membershipdetail md1
+        FROM membershipdetail md1
         INNER JOIN (
           SELECT MemberId, MAX(Id) AS LatestMembershipId
-          FROM lenawallness.membershipdetail
+          FROM membershipdetail
           GROUP BY MemberId
         ) latest ON latest.LatestMembershipId = md1.Id
       ) md ON md.MemberId = ${MEMBER_JOIN_COL}
 
-      LEFT JOIN lenawallness.membershiptype mt ON mt.Id = md.MembershipTypeId
-      LEFT JOIN lenawallness.servicetype st ON st.Id = md.ServiceTypeId
+      LEFT JOIN membershiptype mt ON mt.Id = md.MembershipTypeId
+      LEFT JOIN servicetype st ON st.Id = md.ServiceTypeId
 
       ${searchSql}
       ORDER BY mi.Id ASC
