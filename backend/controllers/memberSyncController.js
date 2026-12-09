@@ -1,4 +1,4 @@
-const syncService = require("../services/syncService");
+const syncService = require("../services/syncservice");
 const { pullMembers, resetCursor } = syncService;
 
 let MemberModel;
